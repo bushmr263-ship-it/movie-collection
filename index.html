@@ -202,13 +202,13 @@
   <script>
     const BASE_RAW = "https://raw.githubusercontent.com/bushmr263-ship-it/movie-collection/main";
     const CATEGORIES = [
-      { id: "home", label: "Home", folder: null },
-      { id: "bangla", label: "বাংলা মুভি", folder: "bangla movie" },
-      { id: "hindi", label: "হিন্দি মুভি", folder: "hindi movie" },
-      { id: "english", label: "ইংলিশ মুভি", folder: "english movie" },
-      { id: "natok", label: "বাংলা নাটক", folder: "bangla natok" },
-      { id: "sejon", label: "সিজন / সিরিজ", folder: "sejon folder" },
-      { id: "other", label: "অন্যান্য", folder: "other movies" }
+      { id: "home", label: "Home" },
+      { id: "bangla", label: "বাংলা মুভি" },
+      { id: "hindi", label: "হিন্দি মুভি" },
+      { id: "english", label: "ইংলিশ মুভি" },
+      { id: "natok", label: "বাংলা নাটক" },
+      { id: "sejon", label: "সিজন / সিরিজ" },
+      { id: "other", label: "অন্যান্য" }
     ];
 
     const FALLBACK_POSTER =
@@ -223,40 +223,6 @@
     window.addEventListener("scroll", () => {
       document.getElementById("navbar").classList.toggle("scrolled", window.scrollY > 30);
     });
-
-    function encodePath(folder) {
-      return folder.split("/").map(encodeURIComponent).join("/");
-    }
-
-    function parseM3U(text, catId, catLabel) {
-      const lines = text.split(/\r?\n/);
-      const items = [];
-      let currentTitle = "";
-      let currentLogo = "";
-
-      for (const raw of lines) {
-        const line = raw.trim();
-        if (!line) continue;
-        if (line.startsWith("#EXTINF")) {
-          const commaIdx = line.lastIndexOf(",");
-          currentTitle = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : "Untitled";
-          const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
-          currentLogo = logoMatch ? logoMatch[1].trim() : "";
-        } else if (/^https?:\/\//i.test(line)) {
-          items.push({
-            title: currentTitle || "Untitled",
-            logo: currentLogo,
-            url: line,
-            isHttp: /^http:\/\//i.test(line),
-            catId,
-            catLabel
-          });
-          currentTitle = "";
-          currentLogo = "";
-        }
-      }
-      return items;
-    }
 
     function pickBestStream(item) {
       const candidates = [
@@ -329,32 +295,14 @@
     }
 
     async function loadPlaylists() {
-      const targets = CATEGORIES.filter(c => c.folder);
-
-      const [m3uLists, jsonList] = await Promise.all([
-        Promise.all(targets.map(async (cat) => {
-          const url = `${BASE_RAW}/${encodePath(cat.folder)}/playlist.m3u`;
-          try {
-            const res = await fetch(url);
-            if (!res.ok) return [];
-            const txt = await res.text();
-            return parseM3U(txt, cat.id, cat.label);
-          } catch {
-            return [];
-          }
-        })),
-        loadMoviesJson()
-      ]);
-
+      const jsonList = await loadMoviesJson();
       const seen = new Set();
       allItems = [];
 
-      for (const list of [...m3uLists, jsonList]) {
-        for (const item of list) {
-          if (!seen.has(item.url)) {
-            seen.add(item.url);
-            allItems.push(item);
-          }
+      for (const item of jsonList) {
+        if (!seen.has(item.url)) {
+          seen.add(item.url);
+          allItems.push(item);
         }
       }
 
@@ -445,8 +393,8 @@
         return;
       }
 
-      statusBar.textContent = `PBFILIX.MOVEI • মোট ${allItems.length}টি মুভি ও নাটক`;
-      for (const cat of CATEGORIES.filter(c => c.folder)) {
+      statusBar.textContent = `PBFILIX.MOVEI • মোট ${allItems.length}টি মুভি (movies.json)`;
+      for (const cat of CATEGORIES.filter(c => c.id !== "home")) {
         const list = allItems.filter(i => i.catId === cat.id);
         if (!list.length) continue;
 
