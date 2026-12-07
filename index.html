@@ -26,11 +26,20 @@
     }
     header.scrolled { background: #0b0b0b; border-bottom: 1px solid var(--border); }
 
-    .nav-left { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .nav-left { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
     .logo {
       color: var(--red); font-size: 1.55rem; font-weight: 900; letter-spacing: 1.2px;
       text-shadow: 0 2px 10px rgba(229, 9, 20, 0.45); cursor: pointer;
     }
+
+    .quick-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+    .q-btn {
+      background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.18);
+      color: #e5e5e5; padding: 6px 12px; border-radius: 20px; font-size: 0.82rem;
+      font-weight: 600; cursor: pointer; transition: 0.2s;
+    }
+    .q-btn:hover { background: rgba(255,255,255,0.22); }
+    .q-btn.active { background: var(--red); border-color: var(--red); color: #fff; }
 
     .search-wrap { position: relative; flex: 1; max-width: 320px; min-width: 190px; }
     .search-input {
@@ -40,8 +49,8 @@
     .search-input:focus { border-color: #fff; background: #000; }
 
     .hero {
-      position: relative; min-height: 62vh; display: flex; align-items: flex-end;
-      padding: 110px 4% 48px; background-size: cover; background-position: center top;
+      position: relative; min-height: 60vh; display: flex; align-items: flex-end;
+      padding: 115px 4% 46px; background-size: cover; background-position: center top;
     }
     .hero::before {
       content: ""; position: absolute; inset: 0;
@@ -67,10 +76,10 @@
     }
     .btn-play:hover { background: rgba(255,255,255,0.82); }
     .btn-info {
-      background: rgba(109, 109, 110, 0.7); color: #fff; border: none; padding: 10px 20px;
+      background: rgba(109, 109, 110, 0.75); color: #fff; border: none; padding: 10px 20px;
       border-radius: 4px; font-size: 0.95rem; font-weight: 600; cursor: pointer;
     }
-    .btn-info:hover { background: rgba(109, 109, 110, 0.45); }
+    .btn-info:hover { background: rgba(109, 109, 110, 0.5); }
 
     #player-modal {
       position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92);
@@ -129,7 +138,7 @@
     }
 
     @media (max-width: 640px) {
-      .hero { min-height: 52vh; padding-top: 120px; }
+      .hero { min-height: 52vh; padding-top: 135px; }
     }
   </style>
 </head>
@@ -138,9 +147,15 @@
   <header id="navbar">
     <div class="nav-left">
       <div class="logo" onclick="resetHome()">PBFILIX.MOVEI</div>
+      <div class="quick-filters" id="quickFilters">
+        <button class="q-btn active" data-type="all" onclick="setFilter('all')">সব মুভি</button>
+        <button class="q-btn" data-type="bangla" onclick="setFilter('bangla')">বাংলা</button>
+        <button class="q-btn" data-type="hindi" onclick="setFilter('hindi')">হিন্দি</button>
+        <button class="q-btn" data-type="cartoon" onclick="setFilter('cartoon')">কার্টুন</button>
+      </div>
     </div>
     <div class="search-wrap">
-      <input id="searchInput" class="search-input" type="text" placeholder="Search movies.json..." autocomplete="off" />
+      <input id="searchInput" class="search-input" type="text" placeholder="নাম লিখে খুঁজুন (Hindi, Bangla, Cartoon)..." autocomplete="off" />
     </div>
   </header>
 
@@ -182,6 +197,8 @@
       "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450'%3E%3Crect width='100%25' height='100%25' fill='%23181818'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23e50914' font-weight='bold' font-size='20'%3EPBFILIX.MOVEI%3C/text%3E%3C/svg%3E";
 
     let allItems = [];
+    let activeFilter = "all";
+    let visibleLimit = 200;
     let featuredItem = null;
     let currentItem = null;
     let hlsInstance = null;
@@ -206,6 +223,21 @@
       return "";
     }
 
+    function matchFilter(item, type) {
+      if (type === "all") return true;
+      const text = item.searchText;
+      if (type === "bangla") {
+        return text.includes("bangla") || text.includes("bengali") || text.includes("bangladesh") || /[\u0980-\u09FF]/.test(item.title);
+      }
+      if (type === "hindi") {
+        return text.includes("hindi") || text.includes("bollywood") || text.includes("india");
+      }
+      if (type === "cartoon") {
+        return text.includes("cartoon") || text.includes("animation") || text.includes("animated") || text.includes("anime") || text.includes("kids");
+      }
+      return true;
+    }
+
     async function loadMoviesJson() {
       const jsonUrl = `${BASE_RAW}/movies.json`;
       const res = await fetch(jsonUrl);
@@ -218,12 +250,17 @@
           const streamUrl = pickBestStream(m);
           if (!streamUrl) return null;
           const yearText = m.release_year ? ` (${m.release_year})` : "";
+          const title = (m.title || "Untitled") + yearText;
+          const genres = Array.isArray(m.genres) ? m.genres.join(" ") : (m.genres || "");
+          const searchText = `${title} ${m.language || ""} ${m.country || ""} ${genres} ${m.description || ""}`.toLowerCase();
+
           return {
-            title: (m.title || "Untitled") + yearText,
+            title,
             logo: m.thumbnail_url || "",
             url: streamUrl,
             isHttp: /^http:\/\//i.test(streamUrl),
-            fromJson: true
+            fromJson: true,
+            searchText
           };
         })
         .filter(Boolean);
@@ -253,8 +290,22 @@
       renderView();
     }
 
+    function setFilter(type) {
+      activeFilter = type;
+      visibleLimit = 200;
+      document.querySelectorAll("#quickFilters .q-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.type === type);
+      });
+      renderView();
+    }
+
     function resetHome() {
+      activeFilter = "all";
+      visibleLimit = 200;
       document.getElementById("searchInput").value = "";
+      document.querySelectorAll("#quickFilters .q-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.type === "all");
+      });
       renderView();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -295,20 +346,44 @@
       const query = document.getElementById("searchInput").value.trim().toLowerCase();
       container.innerHTML = "";
 
-      const filtered = query
-        ? allItems.filter(item => item.title.toLowerCase().includes(query))
-        : allItems;
+      const filtered = allItems.filter(item => {
+        const okFilter = matchFilter(item, activeFilter);
+        const okSearch = !query || item.searchText.includes(query);
+        return okFilter && okSearch;
+      });
 
+      const filterNames = {
+        all: "সব মুভি",
+        bangla: "বাংলা",
+        hindi: "হিন্দি",
+        cartoon: "কার্টুন"
+      };
+
+      const label = filterNames[activeFilter] || "সব মুভি";
       statusBar.textContent = query
-        ? `Search: "${query}" — ${filtered.length}টি মুভি (movies.json)`
-        : `PBFILIX.MOVEI • movies.json থেকে মোট ${allItems.length}টি মুভি`;
+        ? `Search "${query}" (${label}) — ${filtered.length}টি মুভি পাওয়া গেছে`
+        : `PBFILIX.MOVEI • ${label}: ${filtered.length}টি মুভি (মোট ${allItems.length}টি থেকে)`;
 
       const grid = document.createElement("div");
       grid.className = "grid-view";
-      for (const item of filtered.slice(0, 350)) {
+      for (const item of filtered.slice(0, visibleLimit)) {
         grid.appendChild(createCard(item));
       }
       container.appendChild(grid);
+
+      if (filtered.length > visibleLimit) {
+        const moreWrap = document.createElement("div");
+        moreWrap.style.cssText = "text-align:center; margin-top:26px;";
+        const btn = document.createElement("button");
+        btn.className = "btn-info";
+        btn.textContent = `আরও মুভি দেখুন (${filtered.length - visibleLimit}টি বাকি)`;
+        btn.onclick = () => {
+          visibleLimit += 250;
+          renderView();
+        };
+        moreWrap.appendChild(btn);
+        container.appendChild(moreWrap);
+      }
     }
 
     function showPlayerNote(msg) {
@@ -390,7 +465,11 @@
       if (e.target.id === "player-modal") closePlayer();
     });
 
-    document.getElementById("searchInput").addEventListener("input", renderView);
+    document.getElementById("searchInput").addEventListener("input", () => {
+      visibleLimit = 200;
+      renderView();
+    });
+
     loadPlaylists();
   </script>
 </body>
