@@ -1,8 +1,8 @@
-import urllib.request
 import json
 import os
 import re
 import sys
+import urllib.request
 from datetime import datetime
 
 try:
@@ -12,14 +12,14 @@ except Exception:
 
 SOURCE_URL = "https://raw.githubusercontent.com/eishakilei-bd08/eitv/refs/heads/main/movie.m3u"
 
-OLD_DIR = "old movei"
-NEW_DIR = "new movei"
-
-OLD_M3U = os.path.join(OLD_DIR, "movies.m3u")
-OLD_JSON = os.path.join(OLD_DIR, "movies.json")
-
-NEW_M3U = os.path.join(NEW_DIR, "movies.m3u")
-NEW_JSON = os.path.join(NEW_DIR, "movies.json")
+FOLDERS = {
+    "bangla_movie": "bangla movie",
+    "english_movie": "english movie",
+    "hindi_movie": "hindi movie",
+    "bangla_natok": "bangla natok",
+    "sejon": "sejon folder",
+    "other": "other movies",
+}
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
@@ -63,7 +63,6 @@ def parse_m3u(text: str) -> list[dict]:
             current_extinf = None
             current_opts = []
 
-    # Deduplicate by URL while preserving order
     seen = set()
     unique_items = []
     for item in items:
@@ -71,6 +70,49 @@ def parse_m3u(text: str) -> list[dict]:
             seen.add(item["url"])
             unique_items.append(item)
     return unique_items
+
+
+def classify_item(item: dict) -> str:
+    title = item.get("title", "").lower()
+    group = item.get("group", "").lower()
+    url = item.get("url", "").lower()
+    combined = f"{title} {group} {url}"
+
+    # ১) বাংলা নাটক / টেলিফিল্ম
+    if re.search(r"\b(natok|telefilm|drama)\b|নাটক|টেলিফিল্ম", combined):
+        return "bangla_natok"
+
+    # ২) সিজন / সিরিজ / পর্ব
+    if re.search(r"\b(season|s\d{1,2}|ep\d{1,3}|episode)\b|সিজন|পর্ব", f"{title} {group}"):
+        return "sejon"
+
+    # ৩) বাংলা মুভি (Indian Bangla / Bangla / Bengali)
+    if (
+        "/indianbangla/" in url
+        or "/bangla/" in url
+        or "/bengali/" in url
+        or re.search(r"\b(bangla|bengali|indian\s*bangla|dhallywood|tollywood)\b|বাংলা|হাতীম|হাতিম", combined)
+    ):
+        return "bangla_movie"
+
+    # ৪) হিন্দি মুভি
+    if (
+        "/hindi/" in url
+        or "/bollywood/" in url
+        or re.search(r"\b(hindi|bollywood)\b|হিন্দি", combined)
+    ):
+        return "hindi_movie"
+
+    # ৫) ইংলিশ মুভি
+    if (
+        "/english/" in url
+        or "/hollywood/" in url
+        or re.search(r"\b(english|hollywood|eng)\b", f"{title} {group}")
+        or re.search(r"\b(webrip|bluray|brrip|hdrip|web-dl|x264|x265|hevc|yts|1080p|720p)\b", title)
+    ):
+        return "english_movie"
+
+    return "other"
 
 
 def load_json_list(path: str) -> list[dict]:
@@ -84,11 +126,25 @@ def load_json_list(path: str) -> list[dict]:
         return []
 
 
-def save_folder_outputs(folder: str, m3u_path: str, json_path: str, items: list[dict], label: str):
+def merge_unique_by_url(base_list: list[dict], extra_list: list[dict]) -> list[dict]:
+    merged = list(base_list)
+    seen = {x.get("url") for x in merged if x.get("url")}
+    for item in extra_list:
+        u = item.get("url")
+        if u and u not in seen:
+            seen.add(u)
+            merged.append(item)
+    return merged
+
+
+def write_playlist_and_json(folder: str, items: list[dict], label: str):
     os.makedirs(folder, exist_ok=True)
+    m3u_path = os.path.join(folder, "playlist.m3u")
+    json_path = os.path.join(folder, "movies.json")
+
     lines = [
         "#EXTM3U",
-        f"# Folder: {label} | Total: {len(items)} | Updated: {datetime.now():%Y-%m-%d %H:%M}",
+        f"# Category: {label} | Total: {len(items)} | Updated: {datetime.now():%Y-%m-%d %H:%M}",
     ]
     for item in items:
         lines.append(item["extinf"])
@@ -106,32 +162,21 @@ def main():
     print("Downloading movie.m3u ...")
     text = download_m3u(SOURCE_URL)
     fetched_items = parse_m3u(text)
-    print(f"Total unique movie links found: {len(fetched_items)}")
+    print(f"Total unique links found: {len(fetched_items)}")
 
-    existing_old = load_json_list(OLD_JSON)
-    existing_new = load_json_list(NEW_JSON)
+    current_by_cat = {}
+    for key, folder in FOLDERS.items():
+        current_by_cat[key] = load_json_list(os.path.join(folder, "movies.json"))
 
-    # First-time bootstrap: if neither folder has data yet, save all as base in "old movei"
-    if not existing_old and not existing_new:
-        save_folder_outputs(OLD_DIR, OLD_M3U, OLD_JSON, fetched_items, "old movei")
-        save_folder_outputs(NEW_DIR, NEW_M3U, NEW_JSON, [], "new movei")
-        print(f"Initial sync complete: {len(fetched_items)} saved in '{OLD_DIR}/', 0 in '{NEW_DIR}/'.")
-        return
+    grouped_fetched = {key: [] for key in FOLDERS}
+    for item in fetched_items:
+        cat = classify_item(item)
+        grouped_fetched[cat].append(item)
 
-    known_urls = {x.get("url") for x in existing_old if x.get("url")} | {
-        x.get("url") for x in existing_new if x.get("url")
-    }
-
-    brand_new = [item for item in fetched_items if item["url"] not in known_urls]
-
-    # Merge any previous "new movei" into "old movei" and put freshly discovered ones in "new movei"
-    updated_old = existing_old + [x for x in existing_new if x.get("url") not in {u.get("url") for u in existing_old}]
-    updated_new = brand_new
-
-    save_folder_outputs(OLD_DIR, OLD_M3U, OLD_JSON, updated_old, "old movei")
-    save_folder_outputs(NEW_DIR, NEW_M3U, NEW_JSON, updated_new, "new movei")
-
-    print(f"Sync complete: +{len(updated_new)} in '{NEW_DIR}/', total {len(updated_old)} in '{OLD_DIR}/'.")
+    for key, folder in FOLDERS.items():
+        merged = merge_unique_by_url(current_by_cat[key], grouped_fetched[key])
+        write_playlist_and_json(folder, merged, folder)
+        print(f"{folder:<16}: {len(merged)} items")
 
 
 if __name__ == "__main__":
