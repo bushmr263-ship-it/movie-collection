@@ -8,18 +8,15 @@
   <style>
     :root {
       --bg: #141414;
-      --bg-dark: #0b0b0b;
       --card: #1f1f1f;
       --text: #ffffff;
       --muted: #b3b3b3;
       --red: #e50914;
-      --red-hover: #f6121d;
       --border: rgba(255, 255, 255, 0.12);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
     body { background: var(--bg); color: var(--text); overflow-x: hidden; }
 
-    /* Top Navbar */
     header {
       position: fixed; top: 0; left: 0; right: 0; z-index: 50;
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
@@ -48,7 +45,6 @@
     }
     .search-input:focus { border-color: #fff; background: #000; }
 
-    /* Hero Banner */
     .hero {
       position: relative; min-height: 62vh; display: flex; align-items: flex-end;
       padding: 110px 4% 48px; background-size: cover; background-position: center top;
@@ -82,7 +78,6 @@
     }
     .btn-info:hover { background: rgba(109, 109, 110, 0.45); }
 
-    /* Player Modal / Bar */
     #player-modal {
       position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92);
       display: none; align-items: center; justify-content: center; padding: 16px;
@@ -92,6 +87,9 @@
       overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.9); border: 1px solid var(--border);
     }
     video { width: 100%; max-height: 70vh; background: #000; display: block; }
+    .player-note {
+      padding: 8px 18px; background: #261919; color: #fca5a5; font-size: 0.84rem; display: none;
+    }
     .modal-footer {
       padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 10px;
       align-items: center; justify-content: space-between;
@@ -102,12 +100,10 @@
       border: none; padding: 7px 13px; border-radius: 4px; font-size: 0.85rem;
       font-weight: 600; cursor: pointer; text-decoration: none; color: #fff;
     }
-    .act-proxy { background: #2563eb; }
     .act-ext { background: #16a34a; }
     .act-copy { background: #333; }
     .act-close { background: var(--red); }
 
-    /* Rows & Cards */
     main { position: relative; z-index: 5; padding: 0 4% 60px; margin-top: -15px; }
     .status-bar { color: var(--muted); font-size: 0.88rem; margin-bottom: 18px; }
 
@@ -175,7 +171,7 @@
     <div class="hero-content">
       <div class="hero-tag">N SERIES & MOVIES • PBFILIX.MOVEI</div>
       <h1 class="hero-title" id="heroTitle">লোড হচ্ছে...</h1>
-      <div class="hero-meta" id="heroMeta">HD • Instant Stream</div>
+      <div class="hero-meta" id="heroMeta">HD • Direct Stream</div>
       <div class="hero-btns">
         <button class="btn-play" id="heroPlayBtn">▶ Play</button>
         <button class="btn-info" onclick="shuffleHero()">↻ অন্য মুভি দেখুন</button>
@@ -188,14 +184,13 @@
     <div id="catalogContainer"></div>
   </main>
 
-  <!-- Video Player Modal -->
   <div id="player-modal">
     <div class="modal-box">
       <video id="videoPlayer" controls autoplay playsinline></video>
+      <div class="player-note" id="playerNote"></div>
       <div class="modal-footer">
         <div class="modal-title" id="nowPlayingTitle">Playing</div>
         <div class="modal-actions">
-          <button class="act-btn act-proxy" onclick="forceProxyPlay()">Proxy Play</button>
           <a id="externalLinkBtn" class="act-btn act-ext" href="#" target="_blank" rel="noopener noreferrer">Open Link</a>
           <button class="act-btn act-copy" onclick="copyCurrentUrl()">Copy URL</button>
           <button class="act-btn act-close" onclick="closePlayer()">✕ Close</button>
@@ -205,9 +200,6 @@
   </div>
 
   <script>
-    // HTTP বা ব্লকড লিংক HTTPS ও CORS দিয়ে চালানোর জন্য আপনার Cloudflare Worker URL বসান
-    const PROXY_URL = "";
-
     const BASE_RAW = "https://raw.githubusercontent.com/bushmr263-ship-it/movie-collection/main";
     const CATEGORIES = [
       { id: "home", label: "Home", folder: null },
@@ -227,7 +219,6 @@
     let featuredItem = null;
     let currentItem = null;
     let hlsInstance = null;
-    let triedProxyFallback = false;
 
     window.addEventListener("scroll", () => {
       document.getElementById("navbar").classList.toggle("scrolled", window.scrollY > 30);
@@ -235,23 +226,6 @@
 
     function encodePath(folder) {
       return folder.split("/").map(encodeURIComponent).join("/");
-    }
-
-    function toPlayableUrl(rawUrl, forceProxy = false) {
-      const isHttp = /^http:\/\//i.test(rawUrl);
-      if ((isHttp || forceProxy) && PROXY_URL) {
-        const prefix = PROXY_URL.endsWith("=") || PROXY_URL.endsWith("/")
-          ? PROXY_URL
-          : PROXY_URL + "/?url=";
-        return prefix + encodeURIComponent(rawUrl);
-      }
-      return rawUrl;
-    }
-
-    function getPosterUrl(logo) {
-      if (!logo) return FALLBACK_POSTER;
-      if (logo.startsWith("http://")) return toPlayableUrl(logo, true);
-      return logo;
     }
 
     function parseM3U(text, catId, catLabel) {
@@ -284,23 +258,98 @@
       return items;
     }
 
+    function pickBestStream(item) {
+      const candidates = [
+        item.stream_url_1080p,
+        item.stream_url_720p,
+        item.stream_url_480p,
+        item.stream_url,
+        item.url
+      ];
+      for (const u of candidates) {
+        if (typeof u === "string" && /^https?:\/\//i.test(u.trim())) {
+          return u.trim();
+        }
+      }
+      return "";
+    }
+
+    function detectCategory(item) {
+      const c = String(item.country || "").toLowerCase();
+      const t = String(item.title || "").toLowerCase();
+      const g = Array.isArray(item.genres) ? item.genres.join(" ").toLowerCase() : String(item.genres || "").toLowerCase();
+      const combined = `${c} ${t} ${g}`;
+
+      if (combined.includes("natok") || combined.includes("drama") || t.includes("নাটক")) {
+        return { catId: "natok", catLabel: "বাংলা নাটক" };
+      }
+      if (combined.includes("bangladesh") || combined.includes("bangla") || combined.includes("dhallywood") || /[\u0980-\u09FF]/.test(t)) {
+        return { catId: "bangla", catLabel: "বাংলা মুভি" };
+      }
+      if (combined.includes("india") || combined.includes("hindi") || combined.includes("bollywood") || combined.includes("tollywood")) {
+        return { catId: "hindi", catLabel: "হিন্দি মুভি" };
+      }
+      if (combined.includes("hollywood") || combined.includes("english") || combined.includes("usa")) {
+        return { catId: "english", catLabel: "ইংলিশ মুভি" };
+      }
+      if (combined.includes("season") || combined.includes("series") || combined.includes("episode") || t.includes("s0")) {
+        return { catId: "sejon", catLabel: "সিজন / সিরিজ" };
+      }
+      return { catId: "other", catLabel: "অন্যান্য" };
+    }
+
+    async function loadMoviesJson() {
+      const jsonUrl = `${BASE_RAW}/movies.json`;
+      try {
+        const res = await fetch(jsonUrl);
+        if (!res.ok) return [];
+        const data = await res.json();
+        const list = Array.isArray(data) ? data : (data.movies || data.items || []);
+
+        return list
+          .map((m) => {
+            const streamUrl = pickBestStream(m);
+            if (!streamUrl) return null;
+            const { catId, catLabel } = detectCategory(m);
+            const yearText = m.release_year ? ` (${m.release_year})` : "";
+            return {
+              title: (m.title || "Untitled") + yearText,
+              logo: m.thumbnail_url || "",
+              url: streamUrl,
+              isHttp: /^http:\/\//i.test(streamUrl),
+              catId,
+              catLabel
+            };
+          })
+          .filter(Boolean);
+      } catch (err) {
+        console.error("movies.json load error:", err);
+        return [];
+      }
+    }
+
     async function loadPlaylists() {
       const targets = CATEGORIES.filter(c => c.folder);
-      const results = await Promise.all(targets.map(async (cat) => {
-        const url = `${BASE_RAW}/${encodePath(cat.folder)}/playlist.m3u?t=${Date.now()}`;
-        try {
-          const res = await fetch(url);
-          if (!res.ok) return [];
-          const txt = await res.text();
-          return parseM3U(txt, cat.id, cat.label);
-        } catch {
-          return [];
-        }
-      }));
+
+      const [m3uLists, jsonList] = await Promise.all([
+        Promise.all(targets.map(async (cat) => {
+          const url = `${BASE_RAW}/${encodePath(cat.folder)}/playlist.m3u`;
+          try {
+            const res = await fetch(url);
+            if (!res.ok) return [];
+            const txt = await res.text();
+            return parseM3U(txt, cat.id, cat.label);
+          } catch {
+            return [];
+          }
+        })),
+        loadMoviesJson()
+      ]);
 
       const seen = new Set();
       allItems = [];
-      for (const list of results) {
+
+      for (const list of [...m3uLists, jsonList]) {
         for (const item of list) {
           if (!seen.has(item.url)) {
             seen.add(item.url);
@@ -346,28 +395,26 @@
       featuredItem = pool[Math.floor(Math.random() * pool.length)];
 
       const hero = document.getElementById("heroBanner");
-      const bg = getPosterUrl(featuredItem.logo);
-      hero.style.backgroundImage = `url("${bg}")`;
+      hero.style.backgroundImage = `url("${featuredItem.logo || FALLBACK_POSTER}")`;
       document.getElementById("heroTitle").textContent = featuredItem.title;
       document.getElementById("heroMeta").textContent =
-        `${featuredItem.catLabel} • ${featuredItem.isHttp ? "HTTP Stream" : "HTTPS HD"}`;
-      document.getElementById("heroPlayBtn").onclick = () => playMedia(featuredItem, false);
+        `${featuredItem.catLabel} • ${featuredItem.isHttp ? "HTTP Link" : "HTTPS HD"}`;
+      document.getElementById("heroPlayBtn").onclick = () => playMedia(featuredItem);
     }
 
     function createCard(item) {
       const card = document.createElement("div");
       card.className = "card";
-      const poster = getPosterUrl(item.logo);
       card.innerHTML = `
         <div class="poster">
           <span class="tag-proto ${item.isHttp ? 'http' : ''}">${item.isHttp ? 'HTTP' : 'HD'}</span>
-          <img src="${poster}" alt="${item.title.replace(/"/g, '&quot;')}" loading="lazy" onerror="this.src='${FALLBACK_POSTER}'" />
+          <img src="${item.logo || FALLBACK_POSTER}" alt="${item.title.replace(/"/g, '&quot;')}" loading="lazy" onerror="this.src='${FALLBACK_POSTER}'" />
         </div>
         <div class="card-info">
           <div class="card-title">${item.title}</div>
         </div>
       `;
-      card.onclick = () => playMedia(item, false);
+      card.onclick = () => playMedia(item);
       return card;
     }
 
@@ -377,7 +424,6 @@
       const query = document.getElementById("searchInput").value.trim().toLowerCase();
       container.innerHTML = "";
 
-      // Search mode or single category grid
       if (query || activeTab !== "home") {
         const filtered = allItems.filter(item => {
           const matchTab = activeTab === "home" || item.catId === activeTab;
@@ -399,7 +445,6 @@
         return;
       }
 
-      // Netflix Horizontal Rows on Home
       statusBar.textContent = `PBFILIX.MOVEI • মোট ${allItems.length}টি মুভি ও নাটক`;
       for (const cat of CATEGORIES.filter(c => c.folder)) {
         const list = allItems.filter(i => i.catId === cat.id);
@@ -423,18 +468,23 @@
       }
     }
 
-    function playMedia(item, forceProxy = false) {
-      currentItem = item;
-      triedProxyFallback = forceProxy || (item.isHttp && Boolean(PROXY_URL));
+    function showPlayerNote(msg) {
+      const note = document.getElementById("playerNote");
+      note.textContent = msg;
+      note.style.display = "block";
+    }
 
+    function playMedia(item) {
+      currentItem = item;
       const modal = document.getElementById("player-modal");
       const video = document.getElementById("videoPlayer");
+      const note = document.getElementById("playerNote");
       const titleEl = document.getElementById("nowPlayingTitle");
       const extBtn = document.getElementById("externalLinkBtn");
 
-      const streamUrl = toPlayableUrl(item.url, forceProxy);
+      note.style.display = "none";
       extBtn.href = item.url;
-      titleEl.textContent = `${item.title} ${triedProxyFallback ? "(Proxy)" : ""}`;
+      titleEl.textContent = item.title;
       modal.style.display = "flex";
 
       if (hlsInstance) {
@@ -442,35 +492,28 @@
         hlsInstance = null;
       }
 
+      if (location.protocol === "https:" && item.isHttp) {
+        showPlayerNote("এটি HTTP লিংক—HTTPS পেজে সরাসরি প্লে না হলে পাশে 'Open Link' বা 'Copy URL' ব্যবহার করুন।");
+      }
+
       video.onerror = () => {
-        if (!triedProxyFallback && currentItem && PROXY_URL) {
-          playMedia(currentItem, true);
-        }
+        showPlayerNote("ব্রাউজারের বিল্ট-ইন প্লেয়ারে লিংকটি চালানো যাচ্ছে না। 'Open Link' দিয়ে নতুন ট্যাবে বা প্লেয়ারে খুলুন।");
       };
 
       if (item.url.toLowerCase().includes(".m3u8") && window.Hls && Hls.isSupported()) {
         hlsInstance = new Hls();
-        hlsInstance.loadSource(streamUrl);
+        hlsInstance.loadSource(item.url);
         hlsInstance.attachMedia(video);
         hlsInstance.on(Hls.Events.ERROR, (_, data) => {
-          if (data.fatal && !triedProxyFallback && currentItem && PROXY_URL) {
-            playMedia(currentItem, true);
+          if (data.fatal) {
+            showPlayerNote("HLS স্ট্রিম লোড হয়নি। 'Open Link' বা 'Copy URL' দিয়ে চালিয়ে দেখুন।");
           }
         });
         hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
       } else {
-        video.src = streamUrl;
+        video.src = item.url;
         video.play().catch(() => {});
       }
-    }
-
-    function forceProxyPlay() {
-      if (!currentItem) return;
-      if (!PROXY_URL) {
-        alert("PROXY_URL সেট করা নেই। আগে আপনার Cloudflare Worker লিংকটি PROXY_URL-এ বসান।");
-        return;
-      }
-      playMedia(currentItem, true);
     }
 
     function copyCurrentUrl() {
