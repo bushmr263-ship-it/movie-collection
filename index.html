@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PBFILIX.MOVEI</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+  <style>
+    :root {
+      --bg: #141414;
+      --bg-dark: #0b0b0b;
+      --card: #1f1f1f;
+      --text: #ffffff;
+      --muted: #b3b3b3;
+      --red: #e50914;
+      --red-hover: #f6121d;
+      --border: rgba(255, 255, 255, 0.12);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+    body { background: var(--bg); color: var(--text); overflow-x: hidden; }
+
+    /* Top Navbar */
+    header {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 4%;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.92) 10%, rgba(0,0,0,0));
+      transition: background 0.3s;
+    }
+    header.scrolled { background: #0b0b0b; border-bottom: 1px solid var(--border); }
+
+    .nav-left { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .logo {
+      color: var(--red); font-size: 1.55rem; font-weight: 900; letter-spacing: 1.2px;
+      text-shadow: 0 2px 10px rgba(229, 9, 20, 0.45); cursor: pointer;
+    }
+    .nav-links { display: flex; gap: 14px; overflow-x: auto; }
+    .nav-link {
+      background: none; border: none; color: var(--muted); font-size: 0.92rem;
+      font-weight: 500; cursor: pointer; white-space: nowrap; transition: color 0.2s;
+    }
+    .nav-link:hover, .nav-link.active { color: #fff; font-weight: 700; }
+
+    .search-wrap { position: relative; flex: 1; max-width: 320px; min-width: 190px; }
+    .search-input {
+      width: 100%; background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 255, 255, 0.35);
+      color: #fff; padding: 8px 14px; border-radius: 4px; font-size: 0.9rem; outline: none;
+    }
+    .search-input:focus { border-color: #fff; background: #000; }
+
+    /* Hero Banner */
+    .hero {
+      position: relative; min-height: 62vh; display: flex; align-items: flex-end;
+      padding: 110px 4% 48px; background-size: cover; background-position: center top;
+    }
+    .hero::before {
+      content: ""; position: absolute; inset: 0;
+      background:
+        linear-gradient(to right, rgba(20,20,20,0.95) 22%, rgba(20,20,20,0.35) 65%, rgba(20,20,20,0.75) 100%),
+        linear-gradient(to top, #141414 6%, rgba(20,20,20,0) 55%);
+    }
+    .hero-content { position: relative; z-index: 2; max-width: 620px; }
+    .hero-tag {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 0.8rem; font-weight: 800; letter-spacing: 1.5px; color: var(--red);
+      text-transform: uppercase; margin-bottom: 8px;
+    }
+    .hero-title {
+      font-size: clamp(1.8rem, 4vw, 3rem); font-weight: 800; line-height: 1.15;
+      margin-bottom: 12px; text-shadow: 0 3px 16px rgba(0,0,0,0.8);
+    }
+    .hero-meta { color: #46d369; font-weight: 700; font-size: 0.9rem; margin-bottom: 18px; }
+    .hero-btns { display: flex; gap: 12px; flex-wrap: wrap; }
+    .btn-play {
+      background: #fff; color: #000; border: none; padding: 10px 24px; border-radius: 4px;
+      font-size: 1rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+    }
+    .btn-play:hover { background: rgba(255,255,255,0.82); }
+    .btn-info {
+      background: rgba(109, 109, 110, 0.7); color: #fff; border: none; padding: 10px 20px;
+      border-radius: 4px; font-size: 0.95rem; font-weight: 600; cursor: pointer;
+    }
+    .btn-info:hover { background: rgba(109, 109, 110, 0.45); }
+
+    /* Player Modal / Bar */
+    #player-modal {
+      position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.92);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-box {
+      width: 100%; max-width: 1020px; background: #181818; border-radius: 8px;
+      overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,0.9); border: 1px solid var(--border);
+    }
+    video { width: 100%; max-height: 70vh; background: #000; display: block; }
+    .modal-footer {
+      padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 10px;
+      align-items: center; justify-content: space-between;
+    }
+    .modal-title { font-size: 1.05rem; font-weight: 700; }
+    .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .act-btn {
+      border: none; padding: 7px 13px; border-radius: 4px; font-size: 0.85rem;
+      font-weight: 600; cursor: pointer; text-decoration: none; color: #fff;
+    }
+    .act-proxy { background: #2563eb; }
+    .act-ext { background: #16a34a; }
+    .act-copy { background: #333; }
+    .act-close { background: var(--red); }
+
+    /* Rows & Cards */
+    main { position: relative; z-index: 5; padding: 0 4% 60px; margin-top: -15px; }
+    .status-bar { color: var(--muted); font-size: 0.88rem; margin-bottom: 18px; }
+
+    .row-section { margin-bottom: 32px; }
+    .row-header {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
+    }
+    .row-title { font-size: 1.2rem; font-weight: 700; color: #e5e5e5; }
+    .row-count { font-size: 0.82rem; color: var(--muted); }
+
+    .row-scroller {
+      display: flex; gap: 10px; overflow-x: auto; padding: 8px 0 14px;
+      scroll-behavior: smooth;
+    }
+    .row-scroller::-webkit-scrollbar { height: 6px; }
+    .row-scroller::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+
+    .grid-view {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 14px;
+    }
+
+    .card {
+      flex: 0 0 160px; background: var(--card); border-radius: 6px; overflow: hidden;
+      cursor: pointer; position: relative; transition: transform 0.22s ease, box-shadow 0.22s ease;
+    }
+    .grid-view .card { flex: unset; }
+    .card:hover {
+      transform: scale(1.07); z-index: 10;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85);
+    }
+    .poster { aspect-ratio: 2 / 3; position: relative; background: #1b1b1b; }
+    .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .tag-proto {
+      position: absolute; top: 6px; right: 6px; font-size: 0.65rem; font-weight: 800;
+      padding: 2px 6px; border-radius: 3px; background: rgba(0,0,0,0.78); color: #46d369;
+    }
+    .tag-proto.http { color: #fbbf24; }
+    .card-info {
+      padding: 8px 9px; background: linear-gradient(to top, #141414, #1c1c1c);
+    }
+    .card-title {
+      font-size: 0.84rem; font-weight: 600; color: #f1f1f1;
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    }
+
+    @media (max-width: 640px) {
+      .card { flex: 0 0 132px; }
+      .hero { min-height: 52vh; padding-top: 120px; }
+    }
+  </style>
+</head>
+<body>
+
+  <header id="navbar">
+    <div class="nav-left">
+      <div class="logo" onclick="resetHome()">PBFILIX.MOVEI</div>
+      <nav class="nav-links" id="navLinks"></nav>
+    </div>
+    <div class="search-wrap">
+      <input id="searchInput" class="search-input" type="text" placeholder="Titles, movies, natok..." />
+    </div>
+  </header>
+
+  <section class="hero" id="heroBanner">
+    <div class="hero-content">
+      <div class="hero-tag">N SERIES & MOVIES • PBFILIX.MOVEI</div>
+      <h1 class="hero-title" id="heroTitle">লোড হচ্ছে...</h1>
+      <div class="hero-meta" id="heroMeta">HD • Instant Stream</div>
+      <div class="hero-btns">
+        <button class="btn-play" id="heroPlayBtn">▶ Play</button>
+        <button class="btn-info" onclick="shuffleHero()">↻ অন্য মুভি দেখুন</button>
+      </div>
+    </div>
+  </section>
+
+  <main>
+    <div class="status-bar" id="statusBar">PBFILIX.MOVEI ক্যাটালগ লোড হচ্ছে...</div>
+    <div id="catalogContainer"></div>
+  </main>
+
+  <!-- Video Player Modal -->
+  <div id="player-modal">
+    <div class="modal-box">
+      <video id="videoPlayer" controls autoplay playsinline></video>
+      <div class="modal-footer">
+        <div class="modal-title" id="nowPlayingTitle">Playing</div>
+        <div class="modal-actions">
+          <button class="act-btn act-proxy" onclick="forceProxyPlay()">Proxy Play</button>
+          <a id="externalLinkBtn" class="act-btn act-ext" href="#" target="_blank" rel="noopener noreferrer">Open Link</a>
+          <button class="act-btn act-copy" onclick="copyCurrentUrl()">Copy URL</button>
+          <button class="act-btn act-close" onclick="closePlayer()">✕ Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // HTTP বা ব্লকড লিংক HTTPS ও CORS দিয়ে চালানোর জন্য আপনার Cloudflare Worker URL বসান
+    const PROXY_URL = "";
+
+    const BASE_RAW = "https://raw.githubusercontent.com/bushmr263-ship-it/movie-collection/main";
+    const CATEGORIES = [
+      { id: "home", label: "Home", folder: null },
+      { id: "bangla", label: "বাংলা মুভি", folder: "bangla movie" },
+      { id: "hindi", label: "হিন্দি মুভি", folder: "hindi movie" },
+      { id: "english", label: "ইংলিশ মুভি", folder: "english movie" },
+      { id: "natok", label: "বাংলা নাটক", folder: "bangla natok" },
+      { id: "sejon", label: "সিজন / সিরিজ", folder: "sejon folder" },
+      { id: "other", label: "অন্যান্য", folder: "other movies" }
+    ];
+
+    const FALLBACK_POSTER =
+      "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450'%3E%3Crect width='100%25' height='100%25' fill='%23181818'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23e50914' font-weight='bold' font-size='20'%3EPBFILIX.MOVEI%3C/text%3E%3C/svg%3E";
+
+    let allItems = [];
+    let activeTab = "home";
+    let featuredItem = null;
+    let currentItem = null;
+    let hlsInstance = null;
+    let triedProxyFallback = false;
+
+    window.addEventListener("scroll", () => {
+      document.getElementById("navbar").classList.toggle("scrolled", window.scrollY > 30);
+    });
+
+    function encodePath(folder) {
+      return folder.split("/").map(encodeURIComponent).join("/");
+    }
+
+    function toPlayableUrl(rawUrl, forceProxy = false) {
+      const isHttp = /^http:\/\//i.test(rawUrl);
+      if ((isHttp || forceProxy) && PROXY_URL) {
+        const prefix = PROXY_URL.endsWith("=") || PROXY_URL.endsWith("/")
+          ? PROXY_URL
+          : PROXY_URL + "/?url=";
+        return prefix + encodeURIComponent(rawUrl);
+      }
+      return rawUrl;
+    }
+
+    function getPosterUrl(logo) {
+      if (!logo) return FALLBACK_POSTER;
+      if (logo.startsWith("http://")) return toPlayableUrl(logo, true);
+      return logo;
+    }
+
+    function parseM3U(text, catId, catLabel) {
+      const lines = text.split(/\r?\n/);
+      const items = [];
+      let currentTitle = "";
+      let currentLogo = "";
+
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (line.startsWith("#EXTINF")) {
+          const commaIdx = line.lastIndexOf(",");
+          currentTitle = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : "Untitled";
+          const logoMatch = line.match(/tvg-logo="([^"]*)"/i);
+          currentLogo = logoMatch ? logoMatch[1].trim() : "";
+        } else if (/^https?:\/\//i.test(line)) {
+          items.push({
+            title: currentTitle || "Untitled",
+            logo: currentLogo,
+            url: line,
+            isHttp: /^http:\/\//i.test(line),
+            catId,
+            catLabel
+          });
+          currentTitle = "";
+          currentLogo = "";
+        }
+      }
+      return items;
+    }
+
+    async function loadPlaylists() {
+      const targets = CATEGORIES.filter(c => c.folder);
+      const results = await Promise.all(targets.map(async (cat) => {
+        const url = `${BASE_RAW}/${encodePath(cat.folder)}/playlist.m3u?t=${Date.now()}`;
+        try {
+          const res = await fetch(url);
+          if (!res.ok) return [];
+          const txt = await res.text();
+          return parseM3U(txt, cat.id, cat.label);
+        } catch {
+          return [];
+        }
+      }));
+
+      const seen = new Set();
+      allItems = [];
+      for (const list of results) {
+        for (const item of list) {
+          if (!seen.has(item.url)) {
+            seen.add(item.url);
+            allItems.push(item);
+          }
+        }
+      }
+
+      renderNav();
+      shuffleHero();
+      renderView();
+    }
+
+    function renderNav() {
+      const nav = document.getElementById("navLinks");
+      nav.innerHTML = "";
+      for (const cat of CATEGORIES) {
+        const btn = document.createElement("button");
+        btn.className = "nav-link" + (activeTab === cat.id ? " active" : "");
+        btn.textContent = cat.label;
+        btn.onclick = () => {
+          activeTab = cat.id;
+          document.getElementById("searchInput").value = "";
+          renderNav();
+          renderView();
+        };
+        nav.appendChild(btn);
+      }
+    }
+
+    function resetHome() {
+      activeTab = "home";
+      document.getElementById("searchInput").value = "";
+      renderNav();
+      renderView();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function shuffleHero() {
+      if (!allItems.length) return;
+      const withPoster = allItems.filter(x => x.logo);
+      const pool = withPoster.length ? withPoster : allItems;
+      featuredItem = pool[Math.floor(Math.random() * pool.length)];
+
+      const hero = document.getElementById("heroBanner");
+      const bg = getPosterUrl(featuredItem.logo);
+      hero.style.backgroundImage = `url("${bg}")`;
+      document.getElementById("heroTitle").textContent = featuredItem.title;
+      document.getElementById("heroMeta").textContent =
+        `${featuredItem.catLabel} • ${featuredItem.isHttp ? "HTTP Stream" : "HTTPS HD"}`;
+      document.getElementById("heroPlayBtn").onclick = () => playMedia(featuredItem, false);
+    }
+
+    function createCard(item) {
+      const card = document.createElement("div");
+      card.className = "card";
+      const poster = getPosterUrl(item.logo);
+      card.innerHTML = `
+        <div class="poster">
+          <span class="tag-proto ${item.isHttp ? 'http' : ''}">${item.isHttp ? 'HTTP' : 'HD'}</span>
+          <img src="${poster}" alt="${item.title.replace(/"/g, '&quot;')}" loading="lazy" onerror="this.src='${FALLBACK_POSTER}'" />
+        </div>
+        <div class="card-info">
+          <div class="card-title">${item.title}</div>
+        </div>
+      `;
+      card.onclick = () => playMedia(item, false);
+      return card;
+    }
+
+    function renderView() {
+      const container = document.getElementById("catalogContainer");
+      const statusBar = document.getElementById("statusBar");
+      const query = document.getElementById("searchInput").value.trim().toLowerCase();
+      container.innerHTML = "";
+
+      // Search mode or single category grid
+      if (query || activeTab !== "home") {
+        const filtered = allItems.filter(item => {
+          const matchTab = activeTab === "home" || item.catId === activeTab;
+          const matchQuery = !query || item.title.toLowerCase().includes(query);
+          return matchTab && matchQuery;
+        });
+
+        const label = query
+          ? `Search: "${query}"`
+          : (CATEGORIES.find(c => c.id === activeTab)?.label || "");
+        statusBar.textContent = `${label} — ${filtered.length}টি আইটেম`;
+
+        const grid = document.createElement("div");
+        grid.className = "grid-view";
+        for (const item of filtered.slice(0, 350)) {
+          grid.appendChild(createCard(item));
+        }
+        container.appendChild(grid);
+        return;
+      }
+
+      // Netflix Horizontal Rows on Home
+      statusBar.textContent = `PBFILIX.MOVEI • মোট ${allItems.length}টি মুভি ও নাটক`;
+      for (const cat of CATEGORIES.filter(c => c.folder)) {
+        const list = allItems.filter(i => i.catId === cat.id);
+        if (!list.length) continue;
+
+        const sec = document.createElement("section");
+        sec.className = "row-section";
+        sec.innerHTML = `
+          <div class="row-header">
+            <h2 class="row-title">${cat.label}</h2>
+            <span class="row-count">${list.length} টি ›</span>
+          </div>
+        `;
+        const scroller = document.createElement("div");
+        scroller.className = "row-scroller";
+        for (const item of list.slice(0, 45)) {
+          scroller.appendChild(createCard(item));
+        }
+        sec.appendChild(scroller);
+        container.appendChild(sec);
+      }
+    }
+
+    function playMedia(item, forceProxy = false) {
+      currentItem = item;
+      triedProxyFallback = forceProxy || (item.isHttp && Boolean(PROXY_URL));
+
+      const modal = document.getElementById("player-modal");
+      const video = document.getElementById("videoPlayer");
+      const titleEl = document.getElementById("nowPlayingTitle");
+      const extBtn = document.getElementById("externalLinkBtn");
+
+      const streamUrl = toPlayableUrl(item.url, forceProxy);
+      extBtn.href = item.url;
+      titleEl.textContent = `${item.title} ${triedProxyFallback ? "(Proxy)" : ""}`;
+      modal.style.display = "flex";
+
+      if (hlsInstance) {
+        hlsInstance.destroy();
+        hlsInstance = null;
+      }
+
+      video.onerror = () => {
+        if (!triedProxyFallback && currentItem && PROXY_URL) {
+          playMedia(currentItem, true);
+        }
+      };
+
+      if (item.url.toLowerCase().includes(".m3u8") && window.Hls && Hls.isSupported()) {
+        hlsInstance = new Hls();
+        hlsInstance.loadSource(streamUrl);
+        hlsInstance.attachMedia(video);
+        hlsInstance.on(Hls.Events.ERROR, (_, data) => {
+          if (data.fatal && !triedProxyFallback && currentItem && PROXY_URL) {
+            playMedia(currentItem, true);
+          }
+        });
+        hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+      } else {
+        video.src = streamUrl;
+        video.play().catch(() => {});
+      }
+    }
+
+    function forceProxyPlay() {
+      if (!currentItem) return;
+      if (!PROXY_URL) {
+        alert("PROXY_URL সেট করা নেই। আগে আপনার Cloudflare Worker লিংকটি PROXY_URL-এ বসান।");
+        return;
+      }
+      playMedia(currentItem, true);
+    }
+
+    function copyCurrentUrl() {
+      if (!currentItem) return;
+      navigator.clipboard?.writeText(currentItem.url);
+      alert("লিংক কপি হয়েছে!");
+    }
+
+    function closePlayer() {
+      const video = document.getElementById("videoPlayer");
+      video.onerror = null;
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      if (hlsInstance) {
+        hlsInstance.destroy();
+        hlsInstance = null;
+      }
+      document.getElementById("player-modal").style.display = "none";
+    }
+
+    document.getElementById("player-modal").addEventListener("click", (e) => {
+      if (e.target.id === "player-modal") closePlayer();
+    });
+
+    document.getElementById("searchInput").addEventListener("input", renderView);
+    loadPlaylists();
+  </script>
+</body>
+</html>
