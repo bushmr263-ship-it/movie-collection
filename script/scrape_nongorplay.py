@@ -9,7 +9,6 @@ import os
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-# Set console encoding to UTF-8 for Windows compatibility
 try:
     sys.stdout.reconfigure(encoding='utf-8')
 except Exception:
@@ -22,31 +21,47 @@ HEADERS = {
     'Referer': 'https://www.nongorplay.live/movies'
 }
 
-# Save directly in repo root so GitHub Actions updates root movies.json cleanly
-PARENT_DIR = "."
-MOVIES_DIR = os.path.join(PARENT_DIR, "dudemove", "movies")
-FILTERS_FILE = os.path.join(PARENT_DIR, "filters.json")
-INDEX_FILE = os.path.join(PARENT_DIR, "movies.json")
-SAVE_INDIVIDUAL_FILES = False  # Set True if you also want dudemove/movies/*.json files
+INDEX_FILE = "movies.json"
+FILTERS_FILE = "filters.json"
+
+
+def get_movie_key(movie):
+    mid = movie.get('id')
+    slug = movie.get('slug')
+    title = movie.get('title') or movie.get('name') or ''
+    if mid is not None and str(mid).strip() != "":
+        return f"id:{str(mid).strip().lower()}"
+    if slug and str(slug).strip() != "":
+        return f"slug:{str(slug).strip().lower()}"
+    return f"title:{str(title).strip().lower()}"
+
+
+def load_existing_movies():
+    if not os.path.exists(INDEX_FILE):
+        return []
+    try:
+        with open(INDEX_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            if isinstance(data, list):
+                return data
+            if isinstance(data, dict) and isinstance(data.get("movies"), list):
+                return data["movies"]
+    except Exception as e:
+        print(f"Warning: could not read existing {INDEX_FILE}: {e}")
+    return []
 
 
 def clean_val(match):
     if not match:
         return None
-    val = match.group(1)
-    val = val.replace('\\/', '/')
+    val = match.group(1).replace('\\/', '/').strip()
     if val in ["null", "undefined", ""]:
         return None
     return val
 
 
 def fetch_watch_details(movie):
-    """
-    Fetches the watch page for a movie and extracts the streaming URLs.
-    Includes retry logic to handle rate limits (HTTP 429) and timeouts.
-    """
     slug = movie.get('slug')
-    movie_id = movie.get('id')
     if not slug:
         movie['stream_url_1080p'] = None
         movie['stream_url_720p'] = None
@@ -54,192 +69,172 @@ def fetch_watch_details(movie):
         return movie
 
     url = f"{BASE_URL}/watch/{slug}"
-    retries = 3
-    delay = 1
     html = None
 
-    for attempt in range(retries):
+    for attempt in range(2):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
-            time.sleep(0.3)
-            with urllib.request.urlopen(req, timeout=15) as res:
+            with urllib.request.urlopen(req, timeout=8) as res:
                 html = res.read().decode('utf-8', errors='replace')
                 break
         except urllib.error.HTTPError as e:
             if e.code == 429:
-                wait_time = delay * (attempt + 1) * 2
-                time.sleep(wait_time)
+                time.sleep(1.5)
             else:
-                time.sleep(0.5)
+                break
         except Exception:
-            time.sleep(0.5)
+            time.sleep(0.25)
 
     if html:
-        try:
-            download_url_match = re.search(r'\\?"download_url\\?":\\?"([^"]+?)\\?"', html)
-            download_720_match = re.search(r'\\?"download_url_720\\?":\\?"([^"]+?)\\?"', html)
-            download_480_match = re.search(r'\\?"download_url_480\\?":\\?"([^"]+?)\\?"', html)
+        m1080 = re.search(r'\\?"download_url\\?":\\?"([^"]+?)\\?"', html)
+        m720 = re.search(r'\\?"download_url_720\\?":\\?"([^"]+?)\\?"', html)
+        m480 = re.search(r'\\?"download_url_480\\?":\\?"([^"]+?)\\?"', html)
 
-            movie['stream_url_1080p'] = clean_val(download_url_match)
-            movie['stream_url_720p'] = clean_val(download_720_match)
-            movie['stream_url_480p'] = clean_val(download_480_match)
-        except Exception as e:
-            print(f"\nError parsing watch details for '{movie.get('title')}': {e}")
-            movie['stream_url_1080p'] = None
-            movie['stream_url_720p'] = None
-            movie['stream_url_480p'] = None
+        movie['stream_url_1080p'] = clean_val(m1080)
+        movie['stream_url_720p'] = clean_val(m720)
+        movie['stream_url_480p'] = clean_val(m480)
     else:
         movie['stream_url_1080p'] = None
         movie['stream_url_720p'] = None
         movie['stream_url_480p'] = None
 
-    if SAVE_INDIVIDUAL_FILES and movie_id:
-        os.makedirs(MOVIES_DIR, exist_ok=True)
-        individual_file = os.path.join(MOVIES_DIR, f"{movie_id}.json")
-        with open(individual_file, "w", encoding="utf-8") as ind_f:
-            json.dump(movie, ind_f, indent=2, ensure_ascii=False)
-
     return movie
 
 
 def get_movies_from_page(page_num):
-    """
-    Fetches a page of movies from the API with retry logic for rate limits.
-    """
     url = f"{BASE_URL}/api/movies?page={page_num}&sort=year_desc"
-    retries = 5
-    delay = 1
-    for attempt in range(retries):
+    for attempt in range(3):
         try:
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=15) as res:
+            with urllib.request.urlopen(req, timeout=8) as res:
                 data = json.loads(res.read().decode('utf-8'))
                 return data.get('movies', []), data.get('total', 0)
-        except urllib.error.HTTPError as e:
-            if e.code == 429:
-                wait_time = delay * (attempt + 1) * 2
-                print(f"\n[Rate Limit] Page {page_num} returned 429. Retrying in {wait_time}s...")
-                time.sleep(wait_time)
-            else:
-                print(f"\nError fetching list page {page_num} (Attempt {attempt+1}/{retries}): {e}")
-                time.sleep(1)
         except Exception as e:
-            print(f"\nError fetching list page {page_num} (Attempt {attempt+1}/{retries}): {e}")
-            time.sleep(1)
-
-    print(f"\nFailed to fetch list page {page_num} after {retries} attempts.")
+            print(f"Page {page_num} retry {attempt+1}: {e}")
+            time.sleep(0.6)
     return [], 0
 
 
 def fetch_and_save_filters():
-    """
-    Fetches the filter options (genres, countries, languages) and saves them as JSON.
-    """
     url = f"{BASE_URL}/api/movies/filters"
-    print("Fetching movie filters from API...")
     try:
         req = urllib.request.Request(url, headers=HEADERS)
-        with urllib.request.urlopen(req, timeout=15) as res:
+        with urllib.request.urlopen(req, timeout=8) as res:
             filters = json.loads(res.read().decode('utf-8'))
             with open(FILTERS_FILE, "w", encoding="utf-8") as f:
                 json.dump(filters, f, indent=2, ensure_ascii=False)
-            print(f"Saved filter options to: {FILTERS_FILE}")
-            return filters
+            print(f"Saved {FILTERS_FILE}")
     except Exception as e:
-        print(f"Error fetching filter options: {e}")
-        return None
+        print(f"Filter fetch warning: {e}")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Scrape movies and stream links into movies.json.")
-    parser.add_argument("--pages", type=int, help="Number of pages to scrape.")
-    parser.add_argument("--all", action="store_true", help="Scrape all available pages.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pages", type=int, default=None, help="Max pages to scan")
+    parser.add_argument("--all", action="store_true", help="Scan all pages")
+    parser.add_argument("--full", action="store_true", help="Force full rescrape even if movies.json exists")
     args, _ = parser.parse_known_args()
 
-    print("=" * 60)
-    print("         NongorPlay Movie & Streaming URL Scraper         ")
-    print("=" * 60)
-
+    start_time = time.time()
+    print("=== NongorPlay Incremental Scraper Started ===")
     fetch_and_save_filters()
 
-    print("\nConnecting to API to count movies...")
-    first_page_movies, total_movies = get_movies_from_page(1)
+    existing_movies = [] if args.full else load_existing_movies()
+    existing_keys = set()
+    for m in existing_movies:
+        k = get_movie_key(m)
+        if k:
+            existing_keys.add(k)
 
+    print(f"Existing movies in {INDEX_FILE}: {len(existing_movies)}")
+
+    first_page_movies, total_movies = get_movies_from_page(1)
     if not total_movies and not first_page_movies:
-        print("Failed to fetch initial data. Check internet connection or if the site blocked you.")
+        print("Failed to fetch initial page.")
         sys.exit(1)
 
-    movies_per_page = max(1, len(first_page_movies)) if first_page_movies else 18
+    per_page = max(1, len(first_page_movies)) if first_page_movies else 18
     total_movies = total_movies or len(first_page_movies)
-    total_pages = max(1, math.ceil(total_movies / movies_per_page))
+    total_pages = max(1, math.ceil(total_movies / per_page))
 
-    print(f"Total Movies found on site: {total_movies}")
-    print(f"Total Pages available: {total_pages} (~{movies_per_page} movies per page)")
-
-    if args.all:
-        max_pages = total_pages
-    elif args.pages is not None:
-        max_pages = args.pages
-    elif not sys.stdin.isatty():
-        # Non-interactive environment (e.g., GitHub Actions): scrape all pages automatically
-        max_pages = total_pages
-        print("\nNon-interactive mode detected. Scraping all pages automatically.")
+    if args.full or not existing_movies:
+        max_pages = min(args.pages, total_pages) if args.pages is not None else total_pages
+        stop_on_known = False
     else:
-        try:
-            limit_input = input("\nEnter number of pages to scrape (Press Enter for ALL): ").strip()
-            max_pages = int(limit_input) if limit_input else total_pages
-        except Exception:
-            max_pages = total_pages
+        max_pages = min(args.pages, total_pages) if args.pages is not None else total_pages
+        stop_on_known = True
 
-    max_pages = min(max_pages, total_pages)
-    print(f"Starting scrape for {max_pages} page(s)...")
+    print(f"Site total: {total_movies} | Max pages to check: {max_pages} | Incremental mode: {stop_on_known}")
 
-    all_movies = []
+    new_movies = []
+    seen_in_run = set()
+    empty_new_pages = 0
+
     for page in range(1, max_pages + 1):
-        print(f"[{page}/{max_pages}] Fetching movie list...")
-        if page == 1 and first_page_movies:
-            movies = first_page_movies
-        else:
-            movies, _ = get_movies_from_page(page)
-        all_movies.extend(movies)
-        time.sleep(0.5)
+        movies = first_page_movies if (page == 1 and first_page_movies) else get_movies_from_page(page)[0]
+        if not movies:
+            break
 
-    # Deduplicate by id or slug while preserving order
-    seen = set()
-    unique_movies = []
-    for idx, movie in enumerate(all_movies):
-        key = movie.get('id') or movie.get('slug') or f"idx_{idx}"
-        if key not in seen:
-            seen.add(key)
-            movie['_index'] = len(unique_movies)
-            unique_movies.append(movie)
+        page_new_count = 0
+        for m in movies:
+            key = get_movie_key(m)
+            if not key or key in seen_in_run:
+                continue
+            seen_in_run.add(key)
 
-    print(f"\nCollected metadata for {len(unique_movies)} unique movies.")
-    print("Now fetching streaming/source URLs...")
+            if stop_on_known and key in existing_keys:
+                continue
 
-    completed_count = 0
-    final_movies = []
+            m['_index'] = len(new_movies)
+            new_movies.append(m)
+            page_new_count += 1
 
-    with ThreadPoolExecutor(max_workers=5) as executor:
-        futures = {executor.submit(fetch_watch_details, movie): movie for movie in unique_movies}
+        print(f"Page {page}/{max_pages}: +{page_new_count} new movie(s)")
+
+        if stop_on_known:
+            if page_new_count == 0:
+                empty_new_pages += 1
+                # Stop early once 3 consecutive pages have no new movies
+                if empty_new_pages >= 3:
+                    print("No new movies on 3 consecutive pages. Stopping early.")
+                    break
+            else:
+                empty_new_pages = 0
+
+    if not new_movies and existing_movies and not args.full:
+        print("No new movies found. Existing movies.json is already up to date.")
+        return
+
+    print(f"Fetching stream URLs for {len(new_movies)} movie(s)...")
+    processed_new = []
+    done = 0
+
+    with ThreadPoolExecutor(max_workers=12) as executor:
+        futures = {executor.submit(fetch_watch_details, m): m for m in new_movies}
         for future in as_completed(futures):
-            movie = future.result()
-            final_movies.append(movie)
-            completed_count += 1
-            sys.stdout.write(f"\rProgress: {completed_count}/{len(unique_movies)} movies processed...")
-            sys.stdout.flush()
+            try:
+                processed_new.append(future.result(timeout=10))
+            except Exception:
+                processed_new.append(futures[future])
+            done += 1
+            if done % 25 == 0 or done == len(new_movies):
+                print(f"Processed new movies: {done}/{len(new_movies)}")
 
-    final_movies.sort(key=lambda x: x.get('_index', 0))
-    for movie in final_movies:
-        movie.pop('_index', None)
+    processed_new.sort(key=lambda x: x.get('_index', 0))
+    for m in processed_new:
+        m.pop('_index', None)
 
-    print("\n\nScraping completed!")
+    if args.full or not existing_movies:
+        final_movies = processed_new
+    else:
+        # Prepend new movies so latest additions appear first, without duplicating old ones
+        final_movies = processed_new + existing_movies
 
     with open(INDEX_FILE, "w", encoding="utf-8") as f:
         json.dump(final_movies, f, indent=2, ensure_ascii=False)
 
-    print(f"Saved {len(final_movies)} movies with streaming links to: {INDEX_FILE}")
-    print("=" * 60)
+    elapsed = round(time.time() - start_time, 1)
+    print(f"Done in {elapsed}s! Added {len(processed_new)} new -> Total {len(final_movies)} in {INDEX_FILE}")
 
 
 if __name__ == "__main__":
