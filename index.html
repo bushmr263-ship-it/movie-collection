@@ -31,12 +31,6 @@
       color: var(--red); font-size: 1.55rem; font-weight: 900; letter-spacing: 1.2px;
       text-shadow: 0 2px 10px rgba(229, 9, 20, 0.45); cursor: pointer;
     }
-    .nav-links { display: flex; gap: 14px; overflow-x: auto; }
-    .nav-link {
-      background: none; border: none; color: var(--muted); font-size: 0.92rem;
-      font-weight: 500; cursor: pointer; white-space: nowrap; transition: color 0.2s;
-    }
-    .nav-link:hover, .nav-link.active { color: #fff; font-weight: 700; }
 
     .search-wrap { position: relative; flex: 1; max-width: 320px; min-width: 190px; }
     .search-input {
@@ -107,29 +101,14 @@
     main { position: relative; z-index: 5; padding: 0 4% 60px; margin-top: -15px; }
     .status-bar { color: var(--muted); font-size: 0.88rem; margin-bottom: 18px; }
 
-    .row-section { margin-bottom: 32px; }
-    .row-header {
-      display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
-    }
-    .row-title { font-size: 1.2rem; font-weight: 700; color: #e5e5e5; }
-    .row-count { font-size: 0.82rem; color: var(--muted); }
-
-    .row-scroller {
-      display: flex; gap: 10px; overflow-x: auto; padding: 8px 0 14px;
-      scroll-behavior: smooth;
-    }
-    .row-scroller::-webkit-scrollbar { height: 6px; }
-    .row-scroller::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
-
     .grid-view {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 14px;
     }
 
     .card {
-      flex: 0 0 160px; background: var(--card); border-radius: 6px; overflow: hidden;
+      background: var(--card); border-radius: 6px; overflow: hidden;
       cursor: pointer; position: relative; transition: transform 0.22s ease, box-shadow 0.22s ease;
     }
-    .grid-view .card { flex: unset; }
     .card:hover {
       transform: scale(1.07); z-index: 10;
       box-shadow: 0 10px 26px rgba(0, 0, 0, 0.85);
@@ -150,7 +129,6 @@
     }
 
     @media (max-width: 640px) {
-      .card { flex: 0 0 132px; }
       .hero { min-height: 52vh; padding-top: 120px; }
     }
   </style>
@@ -160,10 +138,9 @@
   <header id="navbar">
     <div class="nav-left">
       <div class="logo" onclick="resetHome()">PBFILIX.MOVEI</div>
-      <nav class="nav-links" id="navLinks"></nav>
     </div>
     <div class="search-wrap">
-      <input id="searchInput" class="search-input" type="text" placeholder="Search movies.json..." />
+      <input id="searchInput" class="search-input" type="text" placeholder="Search movies.json..." autocomplete="off" />
     </div>
   </header>
 
@@ -201,21 +178,10 @@
 
   <script>
     const BASE_RAW = "https://raw.githubusercontent.com/bushmr263-ship-it/movie-collection/main";
-    const CATEGORIES = [
-      { id: "home", label: "Home" },
-      { id: "bangla", label: "বাংলা মুভি" },
-      { id: "hindi", label: "হিন্দি মুভি" },
-      { id: "english", label: "ইংলিশ মুভি" },
-      { id: "natok", label: "বাংলা নাটক" },
-      { id: "sejon", label: "সিজন / সিরিজ" },
-      { id: "other", label: "অন্যান্য" }
-    ];
-
     const FALLBACK_POSTER =
       "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='450'%3E%3Crect width='100%25' height='100%25' fill='%23181818'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='middle' text-anchor='middle' fill='%23e50914' font-weight='bold' font-size='20'%3EPBFILIX.MOVEI%3C/text%3E%3C/svg%3E";
 
     let allItems = [];
-    let activeTab = "home";
     let featuredItem = null;
     let currentItem = null;
     let hlsInstance = null;
@@ -240,99 +206,55 @@
       return "";
     }
 
-    function detectCategory(item) {
-      const c = String(item.country || "").toLowerCase();
-      const t = String(item.title || "").toLowerCase();
-      const g = Array.isArray(item.genres) ? item.genres.join(" ").toLowerCase() : String(item.genres || "").toLowerCase();
-      const combined = `${c} ${t} ${g}`;
-
-      if (combined.includes("natok") || combined.includes("drama") || t.includes("নাটক")) {
-        return { catId: "natok", catLabel: "বাংলা নাটক" };
-      }
-      if (combined.includes("bangladesh") || combined.includes("bangla") || combined.includes("dhallywood") || /[\u0980-\u09FF]/.test(t)) {
-        return { catId: "bangla", catLabel: "বাংলা মুভি" };
-      }
-      if (combined.includes("india") || combined.includes("hindi") || combined.includes("bollywood") || combined.includes("tollywood")) {
-        return { catId: "hindi", catLabel: "হিন্দি মুভি" };
-      }
-      if (combined.includes("hollywood") || combined.includes("english") || combined.includes("usa")) {
-        return { catId: "english", catLabel: "ইংলিশ মুভি" };
-      }
-      if (combined.includes("season") || combined.includes("series") || combined.includes("episode") || t.includes("s0")) {
-        return { catId: "sejon", catLabel: "সিজন / সিরিজ" };
-      }
-      return { catId: "other", catLabel: "অন্যান্য" };
-    }
-
     async function loadMoviesJson() {
       const jsonUrl = `${BASE_RAW}/movies.json`;
-      try {
-        const res = await fetch(jsonUrl);
-        if (!res.ok) return [];
-        const data = await res.json();
-        const list = Array.isArray(data) ? data : (data.movies || data.items || []);
+      const res = await fetch(jsonUrl);
+      if (!res.ok) return [];
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (data.movies || data.items || []);
 
-        return list
-          .map((m) => {
-            const streamUrl = pickBestStream(m);
-            if (!streamUrl) return null;
-            const { catId, catLabel } = detectCategory(m);
-            const yearText = m.release_year ? ` (${m.release_year})` : "";
-            return {
-              title: (m.title || "Untitled") + yearText,
-              logo: m.thumbnail_url || "",
-              url: streamUrl,
-              isHttp: /^http:\/\//i.test(streamUrl),
-              fromJson: true,
-              catId,
-              catLabel
-            };
-          })
-          .filter(Boolean);
-      } catch (err) {
-        console.error("movies.json load error:", err);
-        return [];
-      }
+      return list
+        .map((m) => {
+          const streamUrl = pickBestStream(m);
+          if (!streamUrl) return null;
+          const yearText = m.release_year ? ` (${m.release_year})` : "";
+          return {
+            title: (m.title || "Untitled") + yearText,
+            logo: m.thumbnail_url || "",
+            url: streamUrl,
+            isHttp: /^http:\/\//i.test(streamUrl),
+            fromJson: true
+          };
+        })
+        .filter(Boolean);
     }
 
     async function loadPlaylists() {
-      const jsonList = await loadMoviesJson();
-      const seen = new Set();
-      allItems = [];
+      const searchEl = document.getElementById("searchInput");
+      if (searchEl) searchEl.value = "";
 
-      for (const item of jsonList) {
-        if (!seen.has(item.url)) {
-          seen.add(item.url);
-          allItems.push(item);
+      try {
+        const jsonList = await loadMoviesJson();
+        const seen = new Set();
+        allItems = [];
+
+        for (const item of jsonList) {
+          if (!seen.has(item.url)) {
+            seen.add(item.url);
+            allItems.push(item);
+          }
         }
+      } catch (err) {
+        console.error("movies.json fetch error:", err);
+        allItems = [];
       }
 
-      renderNav();
       shuffleHero();
       renderView();
     }
 
-    function renderNav() {
-      const nav = document.getElementById("navLinks");
-      nav.innerHTML = "";
-      for (const cat of CATEGORIES) {
-        const btn = document.createElement("button");
-        btn.className = "nav-link" + (activeTab === cat.id ? " active" : "");
-        btn.textContent = cat.label;
-        btn.onclick = () => {
-          activeTab = cat.id;
-          document.getElementById("searchInput").value = "";
-          renderNav();
-          renderView();
-        };
-        nav.appendChild(btn);
-      }
-    }
-
     function resetHome() {
-      activeTab = "home";
       document.getElementById("searchInput").value = "";
-      renderNav();
       renderView();
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
@@ -347,7 +269,7 @@
       hero.style.backgroundImage = `url("${featuredItem.logo || FALLBACK_POSTER}")`;
       document.getElementById("heroTitle").textContent = featuredItem.title;
       document.getElementById("heroMeta").textContent =
-        `${featuredItem.catLabel} • movies.json (${featuredItem.isHttp ? "HTTP" : "HTTPS"})`;
+        `movies.json • ${featuredItem.isHttp ? "HTTP" : "HTTPS"}`;
       document.getElementById("heroPlayBtn").onclick = () => playMedia(featuredItem);
     }
 
@@ -373,48 +295,20 @@
       const query = document.getElementById("searchInput").value.trim().toLowerCase();
       container.innerHTML = "";
 
-      if (query || activeTab !== "home") {
-        const filtered = allItems.filter(item => {
-          const matchTab = activeTab === "home" || item.catId === activeTab;
-          const matchQuery = !query || item.title.toLowerCase().includes(query);
-          return matchTab && matchQuery;
-        });
+      const filtered = query
+        ? allItems.filter(item => item.title.toLowerCase().includes(query))
+        : allItems;
 
-        const label = query
-          ? `Search: "${query}"`
-          : (CATEGORIES.find(c => c.id === activeTab)?.label || "");
-        statusBar.textContent = `${label} — ${filtered.length}টি মুভি (শুধু movies.json)`;
+      statusBar.textContent = query
+        ? `Search: "${query}" — ${filtered.length}টি মুভি (movies.json)`
+        : `PBFILIX.MOVEI • movies.json থেকে মোট ${allItems.length}টি মুভি`;
 
-        const grid = document.createElement("div");
-        grid.className = "grid-view";
-        for (const item of filtered.slice(0, 350)) {
-          grid.appendChild(createCard(item));
-        }
-        container.appendChild(grid);
-        return;
+      const grid = document.createElement("div");
+      grid.className = "grid-view";
+      for (const item of filtered.slice(0, 350)) {
+        grid.appendChild(createCard(item));
       }
-
-      statusBar.textContent = `PBFILIX.MOVEI • শুধু movies.json থেকে ${allItems.length}টি মুভি লোড হয়েছে`;
-      for (const cat of CATEGORIES.filter(c => c.id !== "home")) {
-        const list = allItems.filter(i => i.catId === cat.id);
-        if (!list.length) continue;
-
-        const sec = document.createElement("section");
-        sec.className = "row-section";
-        sec.innerHTML = `
-          <div class="row-header">
-            <h2 class="row-title">${cat.label}</h2>
-            <span class="row-count">${list.length} টি ›</span>
-          </div>
-        `;
-        const scroller = document.createElement("div");
-        scroller.className = "row-scroller";
-        for (const item of list.slice(0, 45)) {
-          scroller.appendChild(createCard(item));
-        }
-        sec.appendChild(scroller);
-        container.appendChild(sec);
-      }
+      container.appendChild(grid);
     }
 
     function showPlayerNote(msg) {
@@ -443,7 +337,7 @@
       if (!item.fromJson) {
         video.removeAttribute("src");
         extBtn.removeAttribute("href");
-        showPlayerNote("শুধু movies.json-এর মুভিগুলো প্লে করার অনুমতি আছে; অন্য সোর্সের লিংক প্লে হবে না।");
+        showPlayerNote("শুধু movies.json-এর মুভিগুলো প্লে করার অনুমতি আছে।");
         return;
       }
 
