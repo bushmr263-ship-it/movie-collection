@@ -163,15 +163,15 @@
       <nav class="nav-links" id="navLinks"></nav>
     </div>
     <div class="search-wrap">
-      <input id="searchInput" class="search-input" type="text" placeholder="Titles, movies, natok..." />
+      <input id="searchInput" class="search-input" type="text" placeholder="Search movies.json..." />
     </div>
   </header>
 
   <section class="hero" id="heroBanner">
     <div class="hero-content">
-      <div class="hero-tag">N SERIES & MOVIES • PBFILIX.MOVEI</div>
+      <div class="hero-tag">ONLY MOVIES.JSON • PBFILIX.MOVEI</div>
       <h1 class="hero-title" id="heroTitle">লোড হচ্ছে...</h1>
-      <div class="hero-meta" id="heroMeta">HD • Direct Stream</div>
+      <div class="hero-meta" id="heroMeta">movies.json • Direct Stream</div>
       <div class="hero-btns">
         <button class="btn-play" id="heroPlayBtn">▶ Play</button>
         <button class="btn-info" onclick="shuffleHero()">↻ অন্য মুভি দেখুন</button>
@@ -180,7 +180,7 @@
   </section>
 
   <main>
-    <div class="status-bar" id="statusBar">PBFILIX.MOVEI ক্যাটালগ লোড হচ্ছে...</div>
+    <div class="status-bar" id="statusBar">movies.json ক্যাটালগ লোড হচ্ছে...</div>
     <div id="catalogContainer"></div>
   </main>
 
@@ -283,6 +283,7 @@
               logo: m.thumbnail_url || "",
               url: streamUrl,
               isHttp: /^http:\/\//i.test(streamUrl),
+              fromJson: true,
               catId,
               catLabel
             };
@@ -346,7 +347,7 @@
       hero.style.backgroundImage = `url("${featuredItem.logo || FALLBACK_POSTER}")`;
       document.getElementById("heroTitle").textContent = featuredItem.title;
       document.getElementById("heroMeta").textContent =
-        `${featuredItem.catLabel} • ${featuredItem.isHttp ? "HTTP Link" : "HTTPS HD"}`;
+        `${featuredItem.catLabel} • movies.json (${featuredItem.isHttp ? "HTTP" : "HTTPS"})`;
       document.getElementById("heroPlayBtn").onclick = () => playMedia(featuredItem);
     }
 
@@ -355,7 +356,7 @@
       card.className = "card";
       card.innerHTML = `
         <div class="poster">
-          <span class="tag-proto ${item.isHttp ? 'http' : ''}">${item.isHttp ? 'HTTP' : 'HD'}</span>
+          <span class="tag-proto ${item.isHttp ? 'http' : ''}">${item.isHttp ? 'HTTP' : 'JSON'}</span>
           <img src="${item.logo || FALLBACK_POSTER}" alt="${item.title.replace(/"/g, '&quot;')}" loading="lazy" onerror="this.src='${FALLBACK_POSTER}'" />
         </div>
         <div class="card-info">
@@ -382,7 +383,7 @@
         const label = query
           ? `Search: "${query}"`
           : (CATEGORIES.find(c => c.id === activeTab)?.label || "");
-        statusBar.textContent = `${label} — ${filtered.length}টি আইটেম`;
+        statusBar.textContent = `${label} — ${filtered.length}টি মুভি (শুধু movies.json)`;
 
         const grid = document.createElement("div");
         grid.className = "grid-view";
@@ -393,7 +394,7 @@
         return;
       }
 
-      statusBar.textContent = `PBFILIX.MOVEI • মোট ${allItems.length}টি মুভি (movies.json)`;
+      statusBar.textContent = `PBFILIX.MOVEI • শুধু movies.json থেকে ${allItems.length}টি মুভি লোড হয়েছে`;
       for (const cat of CATEGORIES.filter(c => c.id !== "home")) {
         const list = allItems.filter(i => i.catId === cat.id);
         if (!list.length) continue;
@@ -431,7 +432,6 @@
       const extBtn = document.getElementById("externalLinkBtn");
 
       note.style.display = "none";
-      extBtn.href = item.url;
       titleEl.textContent = item.title;
       modal.style.display = "flex";
 
@@ -439,6 +439,15 @@
         hlsInstance.destroy();
         hlsInstance = null;
       }
+
+      if (!item.fromJson) {
+        video.removeAttribute("src");
+        extBtn.removeAttribute("href");
+        showPlayerNote("শুধু movies.json-এর মুভিগুলো প্লে করার অনুমতি আছে; অন্য সোর্সের লিংক প্লে হবে না।");
+        return;
+      }
+
+      extBtn.href = item.url;
 
       if (location.protocol === "https:" && item.isHttp) {
         showPlayerNote("এটি HTTP লিংক—HTTPS পেজে সরাসরি প্লে না হলে পাশে 'Open Link' বা 'Copy URL' ব্যবহার করুন।");
@@ -465,7 +474,7 @@
     }
 
     function copyCurrentUrl() {
-      if (!currentItem) return;
+      if (!currentItem || !currentItem.fromJson) return;
       navigator.clipboard?.writeText(currentItem.url);
       alert("লিংক কপি হয়েছে!");
     }
